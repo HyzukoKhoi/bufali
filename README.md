@@ -48,7 +48,7 @@ The userland is entirely **static** and links against a minimal home-grown libc 
 
 - `/sbin/init` - first process (PID 1); mounts `/dev` and `/proc`, then runs the shell.
 - `/bin/sh` - shell with **pipes (`|`), redirection (`>`, `<`, `>>`), background jobs (`&`)**, environment variables, `cd`, `export`, `unset` and `exit`.
-- 24 programs: `ls cat echo mkdir rm touch pwd ps kill sleep uname uptime free mount dmesg clear wc grep head tail chmod pci selftest`.
+- 23 additional programs in `/bin`: `ls cat echo mkdir rm touch pwd ps kill sleep uname uptime free mount dmesg clear wc grep head tail chmod pci selftest` (24 with `sh`).
 - `selftest` - a userspace test suite covering syscalls, the VFS, the heap, pipes, fork/waitpid and procfs.
 
 ---
@@ -69,9 +69,9 @@ The userland is entirely **static** and links against a minimal home-grown libc 
 ### Boot sequence
 
 1. **`boot/mbr.S`** - 512 bytes, loaded by the BIOS at `0x7C00`. Reads stage 2 to `0x7E00` with `int 0x13` and jumps to it.
-2. **`boot/stage2.S`** - enables A20, collects the E820 memory map, uses the hand-written **ATA PIO driver** to load the kernel into `0x9000`/`0x100000`, builds a static page directory, enables paging and jumps to `0xC0100000`.
-3. **`kernel/entry.S`** - sets up the kernel stack and calls `kmain(mmap_phys)`.
-4. **`kernel/kmain.c`** - initializes serial/console -> GDT/IDT/PIC -> PMM -> heap -> paging -> TTY -> PIT -> keyboard -> ATA -> PCI -> VFS (`ramfs`, `devfs`, `procfs`) -> initramfs -> scheduler, then spawns `/sbin/init`.
+2. **`boot/stage2.S`** - enables A20, collects the E820 memory map, enters 32-bit protected mode and loads the kernel to physical `0x00100000` with the hand-written **ATA PIO driver**, then jumps there with the memory-map pointer in `ebx`.
+3. **`kernel/entry.S`** - builds the master page directory (one 4 MiB identity page for the trampoline plus the 256 MiB direct map at `0xC0000000`), enables PSE and paging, jumps to the higher-half entry at `0xC0100000`, zeroes `.bss`, sets up the kernel stack and calls `kmain(mmap_phys)`.
+4. **`kernel/kmain.c`** - initializes serial/console -> GDT/IDT/PIC -> PMM -> heap -> paging -> TTY -> PIT -> keyboard -> `ramfs` root -> ATA -> PCI -> `devfs` and `procfs` -> initramfs -> scheduler, then spawns `/sbin/init`.
 
 ### Syscall ABI
 
@@ -171,13 +171,14 @@ root@bufali:/$ selftest
 `selftest` runs 20 checks in userspace and reports the results:
 
 ```
-  PASS  open(O_CREAT)        PASS  pipe write          PASS  fork
-  PASS  write                PASS  pipe read           PASS  waitpid returns child
-  PASS  lseek                PASS  pipe data matches   PASS  child exit status
-  PASS  read                 PASS  unlink               PASS  open /proc/version
-  PASS  file contents match  PASS  unlink removes file  PASS  read /proc/version
-  PASS  fstat size           PASS  sbrk                 PASS  version mentions Bufali
-  PASS  heap memory is readable/writable
+  PASS  open(O_CREAT)        PASS  pipe                PASS  fork
+  PASS  write                PASS  pipe write          PASS  waitpid returns child
+  PASS  lseek                PASS  pipe read           PASS  child exit status
+  PASS  read                 PASS  pipe data matches   PASS  open /proc/version
+  PASS  file contents match  PASS  sbrk                PASS  read /proc/version
+  PASS  fstat size           PASS  heap memory is readable/writable
+  PASS  unlink               PASS  version mentions Bufali
+  PASS  unlink removes file
 ----------------
 20 passed, 0 failed
 ```
