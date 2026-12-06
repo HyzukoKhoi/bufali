@@ -1,0 +1,11 @@
+build/
+tools/root/
+tools/debs/
+tools/lists/
+*.o
+*.d
+*.img
+*.elf
+*.bin
+*.log
+tools/share/
