@@ -2,7 +2,7 @@
  * Bufali — boot/stage1 (MBR)
  *
  * The BIOS loads this sector at 0x7C00.  We do as little as possible here:
- * print a banner, load stage 2 (8 sectors starting at LBA 1) to 0x0000:0x7e00
+ * print a banner, load stage 2 (16 sectors starting at LBA 1) to 0x1000:0000
  * and jump to it.  Keeping stage 1 tiny means less to debug in real mode.
  */
 .code16
@@ -30,7 +30,8 @@ _start:
 	movw	$msg_boot, %si
 	call	puts
 
-	/* Load stage 2 at 0x0000:0x7e00. */
+	/* Load stage 2 at 0x0000:0x7e00 (keeps all its addresses < 64 KiB so
+	 * 16-bit relocations work and CS=0 stays valid in protected mode). */
 	xorw	%ax, %ax
 	movw	%ax, %es
 	movw	$STAGE2_ADDR, %bx
@@ -41,6 +42,9 @@ _start:
 	outb	%al, $0xe9
 	ljmp	$0x0000, $STAGE2_ADDR
 
+	movb	$0x33, %al
+	outb	%al, $0xe9
+	ljmp	$0x0000, $STAGE2_ADDR
 boot_fail:
 	movw	$msg_err, %si
 	call	puts
