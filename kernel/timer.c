@@ -1,17 +1,16 @@
 /*
- * Bufali — 8253/8254 PIT.
+ * Bufali — PIT timer.
  */
 #include "console.h"
 #include "io.h"
+#include "task.h"
 #include "x86.h"
 
 #define PIT_HZ 100
-#define PIT_FREQ 1193182u
 
 static volatile u64 ticks;
-extern int need_resched;
 
-static void pit_tick(struct regs *r)
+static void timer_irq(struct regs *r)
 {
 	(void)r;
 	ticks++;
@@ -21,13 +20,12 @@ static void pit_tick(struct regs *r)
 void pit_init(u32 hz)
 {
 	if (!hz)
-		hz = PIT_HZ;
-	u32 divisor = PIT_FREQ / hz;
+		hz = 100;
+	u32 divisor = 1193182 / hz;
 	outb(0x43, 0x36);
 	outb(0x40, (u8)(divisor & 0xFF));
-	outb(0x40, (u8)(divisor >> 8));
-	irq_register(IRQ_TIMER, pit_tick);
-	kprintf("pit: %u Hz\n", hz);
+	outb(0x40, (u8)((divisor >> 8) & 0xFF));
+	irq_register(IRQ_TIMER, timer_irq);
 }
 
 u64 timer_ticks(void)
