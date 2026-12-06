@@ -1,10 +1,10 @@
 # Bufali
 
-**Bufali** là một hệ điều hành họ Unix được viết **từ đầu bằng C và assembly i386** — không dựa trên mã nguồn Linux, không dùng nhân Linux, không dùng bootloader của người khác. Toàn bộ chuỗi khởi động, nhân, hệ thống tập tin, bộ cấp phát bộ nhớ, bộ định thời, driver và userland đều nằm trong kho lưu trữ này.
+**Bufali** is a Unix-like operating system written **from scratch in C and 32-bit x86 assembly**. It does not derive from the Linux kernel, does not use Linux code, and does not rely on a third-party bootloader. The boot chain, kernel, virtual file system, physical memory allocator, scheduler, device drivers and userland all live in this repository.
 
-> **"Làm cho người dùng máy tính vừa chuyên nghiệp vừa hạnh phúc."**
+> *"Professional and happy."*
 
-Bufali chạy được trên QEMU (và phần cứng PC tương thích i386), khởi động vào chế độ bảo vệ 32-bit, vào được **ring 3** thật, chạy `init` → shell → các chương trình Unix quen thuộc (`ls`, `cat`, `grep`, `wc`, `ps`, `mount`, …), hỗ trợ **fork/exec/waitpid, pipe, signal, job control cơ bản**, hệ thống tập tin ảo nhiều tầng (ramfs + devfs + procfs) và một bộ kiểm thử tự động trong nhân (`selftest`).
+Bufali boots on QEMU and on i386-compatible PC hardware into 32-bit protected mode, enters **real ring 3**, and starts `init` → shell → the familiar Unix toolset (`ls`, `cat`, `grep`, `wc`, `ps`, `mount`, ...). It implements **fork/exec/waitpid, pipes, signals and basic job control**, a layered virtual file system (`ramfs` + `devfs` + `procfs`), and a built-in self-test suite.
 
 ```
   ____              _ _
@@ -12,78 +12,78 @@ Bufali chạy được trên QEMU (và phần cứng PC tương thích i386), kh
  |  _ \| | | | |_  | | |
  | |_) | |_| |  _| | | |
  |____/ \__,_|_|   |_|_|
-  Bufali 0.1.0 — a Unix-like kernel written from scratch
+  Bufali 0.1.0 - a Unix-like kernel written from scratch
 ```
 
 ---
 
-## 1. Tính năng
+## 1. Features
 
-### Nhân (kernel)
+### Kernel
 
-| Thành phần | Trạng thái | Ghi chú |
+| Component | Status | Notes |
 |---|---|---|
-| Bootloader riêng (MBR + stage2) | ✅ | 512 B stage1, stage2 nạp nhân bằng ATA PIO tự viết, không dùng BIOS disk/GRUB |
-| Chế độ bảo vệ 32-bit, GDT/IDT/TSS | ✅ | GDT có phân đoạn user code/data, TSS cho ring 3 |
-| Phân trang (paging) | ✅ | Higher-half `0xC0100000`, direct map 256 MiB tại `0xC0000000`, page directory riêng cho từng process |
-| Ring 3 + syscall `int $0x80` | ✅ | ABI riêng, không dùng số syscall Linux |
-| Bộ cấp phát trang vật lý | ✅ | Đọc bản đồ bộ nhớ E820 từ stage2 |
-| Heap nhân (`kmalloc`/`kfree`/`kzalloc`/`krealloc`) | ✅ | First-fit trên các chunk 256 KiB, có gộp khối |
-| Bộ định thời (PIT 100 Hz) | ✅ | Tiếp quản (preemption) theo tick, `sleep`, `uptime` |
-| Scheduler | ✅ | Round-robin, trạng thái RUNNING/READY/BLOCKED/ZOMBIE, wakeup theo channel và theo thời gian |
-| Process: `fork`, `execve`, `waitpid`, `exit` | ✅ | Copy page khi fork, nạp ELF32 tĩnh tại `0x08048000` |
-| Signal | ✅ | `SIGKILL`, `SIGTERM`, `SIGINT`, `SIGSEGV`, `SIGCHLD`, … handler tự định nghĩa, `kill` |
-| Pipe + `dup`/`dup2` | ✅ | Pipe có blocking + đánh thức theo channel |
-| VFS inode/superblock | ✅ | `ramfs` (gốc), `devfs` (`/dev`), `procfs` (`/proc`), pipe |
-| initramfs (newc cpio) | ✅ | Nhân giải nén initramfs lúc khởi động, chứa toàn bộ `/bin`, `/etc`, `/sbin` |
-| ATA PIO | ✅ | Đọc/ghi sector, phát hiện đĩa QEMU HARDDISK |
-| PS/2 keyboard | ✅ | IRQ1, bàn phím US, shift/caps |
-| Serial 16550 (COM1) | ✅ | Console song song VGA text + serial, ANSI escape |
-| PCI | ✅ | Quét bus 0, liệt kê vendor/device/class (`pci`) |
-| TTY canonical + job control | ✅ | Line discipline, foreground process group đơn giản |
+| Custom bootloader (MBR + stage 2) | Yes | 512-byte stage 1; stage 2 loads the kernel through a hand-written ATA PIO driver - no BIOS disk services, no GRUB |
+| 32-bit protected mode, GDT/IDT/TSS | Yes | Separate user code/data segments; TSS for ring 3 |
+| Paging | Yes | Higher-half kernel at `0xC0100000`, 256 MiB direct map at `0xC0000000`, per-process page directory |
+| Ring 3 + `int $0x80` syscalls | Yes | Custom ABI; syscall numbers are unrelated to Linux |
+| Physical page allocator | Yes | Driven by the E820 memory map collected in stage 2 |
+| Kernel heap (`kmalloc`, `kfree`, `kzalloc`, `krealloc`) | Yes | First-fit over 256 KiB chunks with block coalescing |
+| Timer (PIT, 100 Hz) | Yes | Tick-based preemption, `sleep`, `uptime` |
+| Scheduler | Yes | Round-robin; RUNNING/READY/BLOCKED/ZOMBIE states; wakeups by channel and by deadline |
+| Processes: `fork`, `execve`, `waitpid`, `exit` | Yes | Copy-on-fork page copying; static ELF32 loaded at `0x08048000` |
+| Signals | Yes | `SIGKILL`, `SIGTERM`, `SIGINT`, `SIGSEGV`, `SIGCHLD`, ...; user-defined handlers; `kill` |
+| Pipes + `dup`/`dup2` | Yes | Blocking pipes with channel wakeups |
+| VFS inodes and superblocks | Yes | `ramfs` (root), `devfs` (`/dev`), `procfs` (`/proc`), pipes |
+| initramfs (newc cpio) | Yes | Unpacked by the kernel at boot; provides `/bin`, `/etc`, `/sbin` |
+| ATA PIO | Yes | Sector read/write; detects the QEMU HARDDISK |
+| PS/2 keyboard | Yes | IRQ1, US layout, shift/caps lock |
+| 16550 UART (COM1) | Yes | Console mirrored to VGA text and serial, ANSI escape handling |
+| PCI | Yes | Bus 0 scan; reports vendor/device/class (`pci`) |
+| TTY line discipline + job control | Yes | Canonical mode; single foreground process group |
 
 ### Userland
 
-Toàn bộ userland là **tĩnh**, liên kết với một libc tối giản viết riêng (`user/libc.c`), không dùng glibc, không động.
+The userland is entirely **static** and links against a minimal home-grown libc (`user/libc.c`). No glibc, no dynamic linking.
 
-- `/sbin/init` — process đầu tiên (PID 1), mount `/dev`, `/proc`, chạy shell
-- `/bin/sh` — shell với **pipe `|`, chuyển hướng `>` `<` `>>`, chạy nền `&`**, biến môi trường, `cd`, `export`, `unset`, `exit`
-- 24 chương trình: `ls cat echo mkdir rm touch pwd ps kill sleep uname uptime free mount dmesg clear wc grep head tail chmod pci selftest`
-- `selftest` — bộ kiểm thử chạy trong không gian người dùng, kiểm tra syscall, VFS, heap, pipe, fork/waitpid, procfs
+- `/sbin/init` - first process (PID 1); mounts `/dev` and `/proc`, then runs the shell.
+- `/bin/sh` - shell with **pipes (`|`), redirection (`>`, `<`, `>>`), background jobs (`&`)**, environment variables, `cd`, `export`, `unset` and `exit`.
+- 24 programs: `ls cat echo mkdir rm touch pwd ps kill sleep uname uptime free mount dmesg clear wc grep head tail chmod pci selftest`.
+- `selftest` - a userspace test suite covering syscalls, the VFS, the heap, pipes, fork/waitpid and procfs.
 
 ---
 
-## 2. Kiến trúc
+## 2. Architecture
 
-### Bản đồ bộ nhớ
+### Memory map
 
 ```
-0x00000000 - 0x000FFFFF   vùng thấp (BIOS, VGA 0xB8000, stage1/stage2)
-0x00100000 - ...          nhân vật lý + heap + page table (được cấp phát động)
-0xC0000000 - 0xCFFFFFFF   direct map 256 MiB vùng vật lý thấp
-0xC0100000                nhân ảo (higher half), entry point
-0x08048000                điểm nạp ELF user mặc định
-0xBFFFFFFF                giới hạn không gian người dùng (3 GiB)
+0x00000000 - 0x000FFFFF   low memory (BIOS, VGA at 0xB8000, stage 1/2)
+0x00100000 - ...          physical kernel, heap and page tables (dynamically allocated)
+0xC0000000 - 0xCFFFFFFF   direct map of the low 256 MiB of physical memory
+0xC0100000                virtual kernel base (higher half), entry point
+0x08048000                default user ELF load address
+0xBFFFFFFF                top of the 3 GiB user address space
 ```
 
-### Chuỗi khởi động
+### Boot sequence
 
-1. **`boot/mbr.S`** — 512 byte, được BIOS nạp tại `0x7C00`. Nạp stage2 vào `0x7E00` bằng `int 0x13` rồi nhảy tới đó.
-2. **`boot/stage2.S`** — bật A20, đọc bản đồ E820, dùng **driver ATA PIO tự viết** để nạp nhân từ đĩa vào vùng đệm `0x9000`/`0x100000`, dựng page directory tĩnh, bật paging, nhảy vào `0xC0100000`.
-3. **`kernel/entry.S`** — đặt stack nhân, gọi `kmain(mmap_phys)`.
-4. **`kernel/kmain.c`** — khởi tạo serial/console → GDT/IDT/PIC → PMM → heap → paging → TTY → PIT → bàn phím → ATA → PCI → VFS (`ramfs`, `devfs`, `procfs`) → giải nén initramfs → scheduler → `task_spawn("/sbin/init")`.
+1. **`boot/mbr.S`** - 512 bytes, loaded by the BIOS at `0x7C00`. Reads stage 2 to `0x7E00` with `int 0x13` and jumps to it.
+2. **`boot/stage2.S`** - enables A20, collects the E820 memory map, uses the hand-written **ATA PIO driver** to load the kernel into `0x9000`/`0x100000`, builds a static page directory, enables paging and jumps to `0xC0100000`.
+3. **`kernel/entry.S`** - sets up the kernel stack and calls `kmain(mmap_phys)`.
+4. **`kernel/kmain.c`** - initializes serial/console -> GDT/IDT/PIC -> PMM -> heap -> paging -> TTY -> PIT -> keyboard -> ATA -> PCI -> VFS (`ramfs`, `devfs`, `procfs`) -> initramfs -> scheduler, then spawns `/sbin/init`.
 
 ### Syscall ABI
 
-Mọi syscall dùng `int $0x80`:
+Every system call is issued with `int $0x80`:
 
 ```
-eax = số hiệu syscall
-ebx, ecx, edx, esi, edi, ebp = tham số 1..6
-kết quả trả về trong eax; giá trị âm là -errno
+eax                            syscall number
+ebx, ecx, edx, esi, edi, ebp   arguments 1..6
+eax                            return value; negative values encode -errno
 ```
 
-| # | Tên | # | Tên | # | Tên |
+| # | Name | # | Name | # | Name |
 |---|---|---|---|---|---|
 | 0 | `exit` | 11 | `chdir` | 22 | `dup2` |
 | 1 | `read` | 12 | `getcwd` | 23 | `sbrk` |
@@ -97,62 +97,61 @@ kết quả trả về trong eax; giá trị âm là -errno
 | 9 | `unlink` | 20 | `pipe` | 31 | `getgid` |
 | 10 | `getdents` | 21 | `dup` | 32 | `setfg` |
 
-Định nghĩa đầy đủ (errno, cờ `open`, `struct stat`, `struct dirent`, `struct utsname`) nằm trong [`include/abi.h`](include/abi.h) — dùng chung cho cả nhân và userland.
+The complete definitions - errno values, `open` flags, `struct stat`, `struct dirent` and `struct utsname` - are in [`include/abi.h`](include/abi.h), shared by the kernel and the userland.
 
-### Cấu trúc thư mục
+### Repository layout
 
 ```
-boot/        stage1 (MBR), stage2, linker script
-kernel/      nhân: mm, sched, vfs, driver, syscall, trap, console
-  lib/       string/memory helpers của nhân
-include/     header dùng chung (abi.h, vfs.h, task.h, x86.h, mm.h, ...)
-user/        crt0, libc riêng, linker script, các chương trình /bin
+boot/        stage 1 (MBR), stage 2, linker scripts
+kernel/      kernel: memory management, scheduler, VFS, drivers, syscalls, traps, console
+include/     shared headers (abi.h, vfs.h, task.h, x86.h, mm.h, ...)
+user/        crt0, the libc implementation, linker script and /bin programs
 tools/       mkcpio.py, mkimage.py, qemu.sh
 ```
 
 ---
 
-## 3. Build
+## 3. Building
 
-### Yêu cầu
+### Requirements
 
-- `gcc`/`ld`/`objcopy` hỗ trợ **32-bit** (trên Debian/Ubuntu: `gcc-multilib`)
-- `python3` (tạo initramfs và ảnh đĩa)
-- `qemu-system-i386` hoặc `qemu-system-x86_64` để chạy
+- `gcc`, `ld` and `objcopy` with **32-bit** support (on Debian/Ubuntu: `gcc-multilib`)
+- `python3` (initramfs and disk image generation)
+- `qemu-system-i386` or `qemu-system-x86_64` to run the system
 
-Không cần cross-compiler, không cần NASM, không cần GRUB.
+No cross-compiler, no NASM and no GRUB are required.
 
 ```sh
-make            # tạo build/bufali.img (ảnh đĩa raw khởi động được)
-make run        # khởi động trong QEMU với console serial
+make            # build build/bufali.img (bootable raw disk image)
+make run        # boot the image in QEMU with a serial console
 make clean
 ```
 
-`make` biên dịch nhân (`-m32 -ffreestanding`), biên dịch toàn bộ userland, đóng gói initramfs newc bằng `tools/mkcpio.py`, rồi ghép stage1 + stage2 + nhân + initramfs thành `build/bufali.img`.
+`make` compiles the kernel (`-m32 -ffreestanding`), compiles the whole userland, packs the root directory into a newc cpio initramfs with `tools/mkcpio.py`, and assembles stage 1 + stage 2 + kernel + initramfs into `build/bufali.img`.
 
-Kết quả tham khảo: `build/kernel.bin` ~300 KB, `build/bufali.img` ~304 KB.
+Typical output sizes: `build/kernel.bin` ~300 KB, `build/bufali.img` ~304 KB.
 
-### Chạy
+### Running
 
-Nếu đã cài QEMU trong hệ thống:
+With a system-wide QEMU installation:
 
 ```sh
 qemu-system-i386 -m 256M -drive format=raw,file=build/bufali.img \
                  -serial stdio -display none -no-reboot
 ```
 
-Trong kho lưu trữ có sẵn wrapper `tools/qemu.sh` dùng bản QEMU cục bộ (khi không có quyền cài đặt hệ thống):
+The repository also ships a wrapper, `tools/qemu.sh`, which prefers a bundled QEMU when no system installation is available:
 
 ```sh
 tools/qemu.sh -m 256M -nic none -drive format=raw,file=build/bufali.img \
               -serial stdio -display none -no-reboot -no-shutdown
 ```
 
-Console xuất hiện trên **cả VGA text và COM1**. Nhấn `Ctrl-A X` (hoặc đóng QEMU) để thoát.
+The console is mirrored to **both VGA text and COM1**. Press `Ctrl-A X` (or close QEMU) to exit.
 
 ---
 
-## 4. Dùng thử
+## 4. Trying it out
 
 ```
 root@bufali:/$ help
@@ -169,7 +168,7 @@ root@bufali:/$ kill <pid>
 root@bufali:/$ selftest
 ```
 
-`selftest` chạy 20 phép kiểm tra trong không gian người dùng và in kết quả:
+`selftest` runs 20 checks in userspace and reports the results:
 
 ```
   PASS  open(O_CREAT)        PASS  pipe write          PASS  fork
@@ -185,31 +184,31 @@ root@bufali:/$ selftest
 
 ---
 
-## 5. Những điểm cố ý khác Linux
+## 5. Deliberate differences from Linux
 
-- **Không có mã nguồn Linux.** Bootloader, paging, scheduler, VFS, driver ATA/PS2/serial/PCI, libc đều viết mới.
-- **Số syscall riêng**, không tương thích nhị phân với Linux.
-- **Không có demand paging/swap**: `fork` sao chép page, `execve` nạp ELF tĩnh; chương trình động (`.so`) chưa hỗ trợ.
-- **Một CPU**, chưa có SMP, chưa có khoá chống tranh chấp mịn (chỉ tắt ngắt trong vùng tới hạn).
-- **initramfs chỉ đọc** ở mức thực tế: nhân giải nén vào ramfs, mọi thay đổi nằm trong RAM và mất khi tắt máy. Chưa có driver ghi đĩa cho filesystem (ATA PIO đọc/ghi sector đã có, chưa có FS trên đĩa).
-- **Chưa có mạng** (không có driver NIC), chưa có USB, chưa có APIC/ACPI, chưa có FPU/SSE cho userland.
-
----
-
-## 6. Lộ trình
-
-- [ ] Filesystem ghi được trên đĩa (BufaliFS hoặc ext2 đơn giản)
-- [ ] `mmap`, demand paging, copy-on-write cho `fork`
-- [ ] ELF động + loader `ld.so`
-- [ ] APIC/ACPI, SMP
-- [ ] Driver NIC + network stack (TCP/IP tối giản)
-- [ ] `apt`-like package tool cho Bufali
-- [ ] Cổng một số công cụ Unix thực thụ (vim, gcc) — cần libc đầy đủ hơn
+- **No Linux source code.** The bootloader, paging code, scheduler, VFS, ATA/PS2/serial/PCI drivers and libc are all original work.
+- **Custom syscall numbers** - there is no binary compatibility with Linux.
+- **No demand paging and no swap.** `fork` copies pages and `execve` loads a static ELF; shared objects (`.so`) are not supported.
+- **Single CPU.** No SMP and no fine-grained locking; critical sections simply disable interrupts.
+- **Read-only media in practice.** The kernel unpacks the initramfs into `ramfs`, so all changes live in RAM and are lost on shutdown. ATA PIO can read and write sectors, but no on-disk file system exists yet.
+- **No networking, USB, APIC/ACPI, or FPU/SSE for userland.**
 
 ---
 
-## 7. Giấy phép
+## 6. Roadmap
 
-MIT — xem [`LICENSE`](LICENSE).
+- [ ] Writable on-disk file system (BufaliFS or a minimal ext2)
+- [ ] `mmap`, demand paging and copy-on-write `fork`
+- [ ] Dynamic ELF support and an `ld.so` loader
+- [ ] APIC/ACPI and SMP
+- [ ] NIC driver and a minimal TCP/IP stack
+- [ ] An `apt`-style package tool for Bufali
+- [ ] Ports of real Unix tools (vim, gcc) - requiring a more complete libc
 
-Bufali là dự án giáo dục/hobby nhằm chứng minh một hệ Unix hoàn chỉnh có thể viết từ đầu, dễ đọc, dễ mở rộng. Mọi đóng góp (driver, syscall, chương trình userland, tài liệu) đều được chào đón.
+---
+
+## 7. License
+
+MIT - see [`LICENSE`](LICENSE).
+
+Bufali is an educational and hobby project whose goal is to show that a complete, readable and extensible Unix-like system can be written from scratch. Contributions of any kind - drivers, syscalls, userland programs, documentation - are welcome.
