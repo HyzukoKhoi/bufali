@@ -31,6 +31,7 @@ jobs:
           VERSION=$(sed -n 's/^#define BUFALI_VERSION "\(.*\)"/\1/p' include/abi.h)
           TAG="v${VERSION}"
           echo "TAG=${TAG}"
+          echo "TAG=${TAG}" >> "$GITHUB_ENV"
           mkdir -p dist
           cp build/bufali.img "dist/bufali-${VERSION}-i386.img" && \
             cp build/kernel.bin "dist/kernel-${VERSION}.bin" && \
