@@ -179,8 +179,8 @@ struct utsname {
 };
 
 /* ---- misc ------------------------------------------------------------ */
-#define BUFALI_VERSION "0.1.0"
-#define BUFALI_RELEASE "0.1"
+#define BUFALI_VERSION "0.2.0"
+#define BUFALI_RELEASE "0.2"
 #define BUFALI_MACHINE "i386"
 
 #endif
