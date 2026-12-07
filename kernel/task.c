@@ -65,7 +65,7 @@ struct task *task_alloc(void)
 		if (t->state != TASK_FREE)
 			continue;
 		memset(t, 0, sizeof(*t));
-		t->kstack = PHYS_TO_VIRT(pmm_alloc_pages(2));
+		t->kstack = (u32)PHYS_TO_VIRT(pmm_alloc_pages(2));
 		if (!t->kstack)
 			return NULL;
 		t->kstack_top = t->kstack + 2 * PAGE_SIZE;
