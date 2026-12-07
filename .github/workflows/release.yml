@@ -14,45 +14,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build, package and attach
+      - name: Install the 32-bit toolchain
         run: |
-          exec > >(tee build.log) 2>&1
-          set -x
-          uname -a
-          gcc --version | head -1
-          ld --version | head -1
-          python3 --version
-          echo '=== apt ==='
-          sudo apt-get update -qq || echo 'APT UPDATE FAILED'
-          sudo apt-get install -y --no-install-recommends gcc-multilib zip || echo 'APT INSTALL FAILED'
-          echo '=== make ==='
-          make || echo 'MAKE FAILED'
-          echo '=== package ==='
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-multilib zip
+
+      - name: Build
+        run: make
+
+      - name: Package
+        run: |
           VERSION=$(sed -n 's/^#define BUFALI_VERSION "\(.*\)"/\1/p' include/abi.h)
-          TAG="v${VERSION}"
-          echo "TAG=${TAG}"
-          echo "TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "TAG=v${VERSION}" >> "$GITHUB_ENV"
           mkdir -p dist
-          cp build/bufali.img "dist/bufali-${VERSION}-i386.img" && \
-            cp build/kernel.bin "dist/kernel-${VERSION}.bin" && \
-            cp build/kernel.elf "dist/kernel-${VERSION}.elf" && \
-            ( cd dist && zip -9 "bufali-${VERSION}-release.zip" \
-                "bufali-${VERSION}-i386.img" "kernel-${VERSION}.bin" "kernel-${VERSION}.elf" && \
-              sha256sum *.zip *.img *.bin *.elf > "SHA256SUMS-${VERSION}.txt" )
-          ls -l dist || echo 'PACKAGE FAILED'
-          set +x
+          cp build/bufali.img "dist/bufali-${VERSION}-i386.img"
+          cp build/kernel.bin "dist/kernel-${VERSION}.bin"
+          cp build/kernel.elf "dist/kernel-${VERSION}.elf"
+          ( cd dist && zip -9 "bufali-${VERSION}-release.zip" \
+              "bufali-${VERSION}-i386.img" "kernel-${VERSION}.bin" "kernel-${VERSION}.elf" )
+          ( cd dist && sha256sum *.zip *.img *.bin *.elf > "SHA256SUMS-${VERSION}.txt" )
+          ls -l dist
 
-      - name: Keep the log
-        if: always()
-        run: |
-          tail -c 20000 build.log > ci.log || true
-          git config user.name 'github-actions'
-          git config user.email 'github-actions@users.noreply.github.com'
-          git add -f ci.log
-          git commit -m 'ci: build log' || true
-          git push origin HEAD:refs/heads/ci-log || true
-
-      - name: Attach assets to the release
-        run: gh release upload "$TAG" dist/* --clobber
+      - name: Attach the assets to the release
         env:
           GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/* --clobber
