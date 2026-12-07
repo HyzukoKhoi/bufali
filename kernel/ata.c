@@ -50,47 +50,92 @@ static int ata_wait(int want_drq)
 	return -EIO;
 }
 
-static int ata_select(u32 lba, u32 count)
+/*
+ * Wait until the drive is idle: BSY clear and no pending PIO data.  A
+ * completed transfer may still report DRQ for a few hundred nanoseconds, and
+ * issuing a command in that window is silently dropped by the drive, so every
+ * new command goes through here first.
+ */
+static u16 ata_drain[256];
+
+static void ata_drain_sector(void)
 {
-	if (count > 128)
-		count = 128;
-	if (ata_wait(0))
+	__asm__ volatile(
+	    "movw $0x10, %%ax\n"
+	    "movw %%ax, %%es\n"
+	    "rep insw\n"
+	    :
+	    : "D"(ata_drain), "d"((u16)(ATA_IO + ATA_REG_DATA)), "c"(256)
+	    : "eax", "memory");
+}
+
+/*
+ * Wait until the drive is idle: BSY clear and no pending PIO data.  A finished
+ * transfer can still report DRQ for a short while, and a command issued in
+ * that window is silently dropped, so every command starts here.
+ */
+static int ata_wait_idle(void)
+{
+	for (int round = 0; round < 8; round++) {
+		u8 st = 0;
+		for (u32 i = 0; i < 200000; i++) {
+			st = inb(ATA_IO + ATA_REG_STATUS);
+			inb(ATA_CTRL);
+			if (!(st & (ATA_SR_BSY | ATA_SR_DRQ)))
+				return 0;
+			if (st & (ATA_SR_ERR | ATA_SR_DF))
+				return -EIO;
+		}
+		if (!(st & ATA_SR_DRQ))
+			return -EIO;
+		ata_drain_sector(); /* discard leftover PIO data */
+	}
+	return -EIO;
+}
+
+static int ata_command(u32 lba, u32 count, u8 cmd)
+{
+	if (ata_wait_idle())
 		return -EIO;
 	outb(ATA_CTRL, 0x00); /* interrupts disabled, we poll */
-	outb(ATA_IO + ATA_REG_DRIVE,
-	     0xE0 | ((lba >> 24) & 0x0F));
+	outb(ATA_IO + ATA_REG_DRIVE, 0xE0 | ((lba >> 24) & 0x0F));
+	inb(ATA_CTRL);
+	inb(ATA_CTRL);
+	inb(ATA_CTRL);
+	inb(ATA_CTRL);
 	outb(ATA_IO + ATA_REG_SECCOUNT, (u8)count);
 	outb(ATA_IO + ATA_REG_LBA0, (u8)lba);
 	outb(ATA_IO + ATA_REG_LBA1, (u8)(lba >> 8));
 	outb(ATA_IO + ATA_REG_LBA2, (u8)(lba >> 16));
+	outb(ATA_IO + ATA_REG_COMMAND, cmd);
 	return 0;
 }
 
+/*
+ * One command per sector: the READ/WRITE SECTORS state machine on emulated and
+ * real drives is easier to get right this way, and the cost is irrelevant for
+ * the small files this kernel handles.
+ */
 int ata_read(u32 lba, void *buf, u32 sectors)
 {
 	if (!present)
 		return -ENODEV;
 	u8 *p = buf;
-	while (sectors) {
-		u32 chunk = sectors > 128 ? 128 : sectors;
-		if (ata_select(lba, chunk))
+	for (u32 s = 0; s < sectors; s++) {
+		if (ata_command(lba + s, 1, 0x20))
 			return -EIO;
-		outb(ATA_IO + ATA_REG_COMMAND, 0x20);
-		for (u32 s = 0; s < chunk; s++) {
-			if (ata_wait(1))
-				return -EIO;
-			__asm__ volatile(
-			    "movw $0x10, %%ax\n"
-			    "movw %%ax, %%es\n"
-			    "rep insw\n"
-			    :
-			    : "D"(p), "d"((u16)(ATA_IO + ATA_REG_DATA)),
-			      "c"(256)
-			    : "eax", "memory");
-			p += 512;
-		}
-		lba += chunk;
-		sectors -= chunk;
+		if (ata_wait(1))
+			return -EIO;
+		__asm__ volatile(
+		    "movw $0x10, %%ax\n"
+		    "movw %%ax, %%es\n"
+		    "rep insw\n"
+		    :
+		    : "D"(p), "d"((u16)(ATA_IO + ATA_REG_DATA)), "c"(256)
+		    : "eax", "memory");
+		p += 512;
+		if (ata_wait_idle())
+			return -EIO;
 	}
 	return 0;
 }
@@ -100,32 +145,26 @@ int ata_write(u32 lba, const void *buf, u32 sectors)
 	if (!present)
 		return -ENODEV;
 	const u8 *p = buf;
-	while (sectors) {
-		u32 chunk = sectors > 128 ? 128 : sectors;
-		if (ata_select(lba, chunk))
+	for (u32 s = 0; s < sectors; s++) {
+		if (ata_command(lba + s, 1, 0x30))
 			return -EIO;
-		outb(ATA_IO + ATA_REG_COMMAND, 0x30);
-		for (u32 s = 0; s < chunk; s++) {
-			if (ata_wait(1))
-				return -EIO;
-			__asm__ volatile(
-			    "movw $0x10, %%ax\n"
-			    "movw %%ax, %%es\n"
-			    "rep outsw\n"
-			    :
-			    : "S"(p), "d"((u16)(ATA_IO + ATA_REG_DATA)),
-			      "c"(256)
-			    : "eax", "memory");
-			p += 512;
-		}
-		if (ata_wait(0))
+		if (ata_wait(1))
 			return -EIO;
-		outb(ATA_IO + ATA_REG_COMMAND, 0xE7); /* flush cache */
-		if (ata_wait(0))
+		__asm__ volatile(
+		    "movw $0x10, %%ax\n"
+		    "movw %%ax, %%es\n"
+		    "rep outsw\n"
+		    :
+		    : "S"(p), "d"((u16)(ATA_IO + ATA_REG_DATA)), "c"(256)
+		    : "eax", "memory");
+		p += 512;
+		if (ata_wait_idle())
 			return -EIO;
-		lba += chunk;
-		sectors -= chunk;
 	}
+	if (ata_command(lba, 1, 0xE7)) /* flush cache */
+		return -EIO;
+	if (ata_wait_idle())
+		return -EIO;
 	return 0;
 }
 

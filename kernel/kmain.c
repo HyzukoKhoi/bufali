@@ -19,7 +19,7 @@ static void banner(void)
 	console_clear();
 	console_write("\033[96m", 5);
 	console_write("  ____              _ _ \n", 24);
-	console_write(" | __ ) _   _ / _| | | |\n", 24);
+	console_write(" | __ ) _   _ / _f | | |\n", 24);
 	console_write(" |  _ \\| | | | |_  | | |\n", 24);
 	console_write(" | |_) | |_| |  _| | | |\n", 24);
 	console_write(" |____/ \\__,_|_|   |_|_|\n", 24);
@@ -32,7 +32,8 @@ static void banner(void)
 static void make_dirs(void)
 {
 	const char *dirs[] = {"/dev", "/proc", "/tmp", "/home",
-			      "/home/root", "/bin", "/sbin", "/etc"};
+			      "/home/root", "/bin", "/sbin", "/etc",
+			      "/disk"};
 	for (unsigned i = 0; i < ARRAY_SIZE(dirs); i++)
 		vfs_mkdir_p(dirs[i], 0755);
 }
@@ -70,6 +71,8 @@ void kmain(u32 mmap_phys)
 		panic("cannot mount /dev");
 	if (vfs_mount("/proc", &procfs_type, "proc") != 0)
 		panic("cannot mount /proc");
+	if (vfs_mount("/disk", &bufs_type, "ata0") != 0)
+		kprintf("bufs: no BufaliFS image on disk, /disk is empty\n");
 
 	initramfs_unpack();
 
