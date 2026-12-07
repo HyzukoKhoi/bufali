@@ -109,6 +109,9 @@ extern struct fs_type devfs_type;
 int procfs_init(void);
 extern struct fs_type procfs_type;
 
+/* On-disk filesystem (BufaliFS), normally mounted at /disk. */
+extern struct fs_type bufs_type;
+
 /* Pipes. */
 int pipe_create(struct file **read_end, struct file **write_end);
 void *file_pipe_chan(struct file *f);

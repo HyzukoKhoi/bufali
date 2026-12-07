@@ -40,7 +40,7 @@ USER_BINS := $(addprefix $(BUILD)/user/bin/,$(PROGS))
 
 all: $(BUILD)/bufali.img
 
-# ---------------------------------------------------------------- kernel
+# --------------------------------------------------------------- kernel
 $(BUILD)/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -68,8 +68,14 @@ $(BUILD)/kernel.elf: $(KOBJS) kernel/link.ld
 $(BUILD)/kernel.bin: $(BUILD)/kernel.elf
 	$(OBJCOPY) -O binary $< $@
 
-$(BUILD)/bufali.img: $(BUILD)/mbr.bin $(BUILD)/stage2.bin tools/mkimage.py
-	python3 tools/mkimage.py $(BUILD)/mbr.bin $(BUILD)/stage2.bin $(BUILD)/kernel.bin $@
+$(BUILD)/fs.img: tools/mkfs.py
+	@mkdir -p $(dir $@)
+	python3 tools/mkfs.py $@
+
+$(BUILD)/bufali.img: $(BUILD)/mbr.bin $(BUILD)/stage2.bin $(BUILD)/kernel.bin \
+                     $(BUILD)/fs.img tools/mkimage.py
+	python3 tools/mkimage.py $(BUILD)/mbr.bin $(BUILD)/stage2.bin \
+		$(BUILD)/kernel.bin $(BUILD)/fs.img $@
 
 # --------------------------------------------------------------- userland
 $(BUILD)/user/bin/%.o: user/bin/%.c
