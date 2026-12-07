@@ -77,6 +77,8 @@ struct inode *vfs_lookup(const char *path, struct inode *cwd)
 	struct inode *cur = path[0] == '/' ? root_inode
 					  : (cwd ? cwd : root_inode);
 	cur = follow_mount(cur);
+	cur->refcount++; /* the caller owns the reference we return */
+	int owned = 1;
 
 	const char *p = path;
 	char name[64];
@@ -87,8 +89,10 @@ struct inode *vfs_lookup(const char *path, struct inode *cwd)
 			break;
 		u32 n = 0;
 		while (p[n] && p[n] != '/') {
-			if (n >= sizeof(name) - 1)
+			if (n >= sizeof(name) - 1) {
+				inode_put(cur);
 				return NULL;
+			}
 			name[n] = p[n];
 			n++;
 		}
@@ -98,20 +102,34 @@ struct inode *vfs_lookup(const char *path, struct inode *cwd)
 		if (!strcmp(name, "."))
 			continue;
 		if (!strcmp(name, "..")) {
-			if (cur->parent)
-				cur = cur->parent;
-			cur = follow_mount(cur);
+			if (cur->parent) {
+				struct inode *up = follow_mount(cur->parent);
+				up->refcount++;
+				inode_put(cur);
+				cur = up;
+			}
 			continue;
 		}
-		if (!S_ISDIR(cur->mode))
+		if (!S_ISDIR(cur->mode) || !cur->ops || !cur->ops->lookup) {
+			inode_put(cur);
 			return NULL;
-		if (!cur->ops || !cur->ops->lookup)
-			return NULL;
+		}
 		struct inode *next = cur->ops->lookup(cur, name);
-		if (!next)
+		if (!next) {
+			inode_put(cur);
 			return NULL;
-		cur = follow_mount(next);
+		}
+		struct inode *m = follow_mount(next);
+		if (m != next) {
+			/* Transfer our reference to the mounted root. */
+			m->refcount++;
+			inode_put(next);
+			next = m;
+		}
+		inode_put(cur);
+		cur = next;
 	}
+	(void)owned;
 	return cur;
 }
 
@@ -324,8 +342,9 @@ void file_put(struct file *f)
 {
 	if (!f)
 		return;
-	if (--f->refcount)
+	if (--f->refcount) {
 		return;
+	}
 	if (f->inode)
 		inode_put(f->inode);
 	if (f->ops && f->ops != &inode_file_ops && f->priv) {
