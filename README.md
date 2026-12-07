@@ -4,7 +4,7 @@
 
 > *"Professional and happy."*
 
-Bufali boots on QEMU and on i386-compatible PC hardware into 32-bit protected mode, enters **real ring 3**, and starts `init` → shell → the familiar Unix toolset (`ls`, `cat`, `grep`, `wc`, `ps`, `mount`, ...). It implements **fork/exec/waitpid, pipes, signals and basic job control**, a layered virtual file system (`ramfs` + `devfs` + `procfs`), and a built-in self-test suite.
+Bufali boots on QEMU and on i386-compatible PC hardware into 32-bit protected mode, enters **real ring 3**, and starts `init` → shell → the familiar Unix toolset (`ls`, `cat`, `grep`, `wc`, `ps`, `mount`, ...). It implements **fork/exec/waitpid, pipes, signals and basic job control**, a layered virtual file system (`ramfs` + `devfs` + `procfs`), a **writable on-disk filesystem (BufaliFS)** mounted at `/disk`, and a built-in self-test suite.
 
 ```
   ____              _ _
@@ -12,7 +12,7 @@ Bufali boots on QEMU and on i386-compatible PC hardware into 32-bit protected mo
  |  _ \| | | | |_  | | |
  | |_) | |_| |  _| | | |
  |____/ \__,_|_|   |_|_|
-  Bufali 0.1.0 - a Unix-like kernel written from scratch
+  Bufali 0.2.0 - a Unix-like kernel written from scratch
 ```
 
 ---
@@ -36,6 +36,7 @@ Bufali boots on QEMU and on i386-compatible PC hardware into 32-bit protected mo
 | Pipes + `dup`/`dup2` | Yes | Blocking pipes with channel wakeups |
 | VFS inodes and superblocks | Yes | `ramfs` (root), `devfs` (`/dev`), `procfs` (`/proc`), pipes |
 | initramfs (newc cpio) | Yes | Unpacked by the kernel at boot; provides `/bin`, `/etc`, `/sbin` |
+| On-disk filesystem (BufaliFS) | Yes | Writable, mounted at `/disk`; data, directory entries and metadata are written through to the ATA disk and survive a reboot |
 | ATA PIO | Yes | Sector read/write; detects the QEMU HARDDISK |
 | PS/2 keyboard | Yes | IRQ1, US layout, shift/caps lock |
 | 16550 UART (COM1) | Yes | Console mirrored to VGA text and serial, ANSI escape handling |
@@ -106,8 +107,21 @@ boot/        stage 1 (MBR), stage 2, linker scripts
 kernel/      kernel: memory management, scheduler, VFS, drivers, syscalls, traps, console
 include/     shared headers (abi.h, vfs.h, task.h, x86.h, mm.h, ...)
 user/        crt0, the libc implementation, linker script and /bin programs
-tools/       mkcpio.py, mkimage.py, qemu.sh
+tools/       mkcpio.py, mkfs.py, mkimage.py, qemu.sh
 ```
+
+### On-disk layout
+
+```
+LBA 0        stage 1 (MBR)
+LBA 1..8     stage 2
+LBA 9..      kernel flat binary
+LBA 1024..   BufaliFS image (4 MiB)
+```
+
+The filesystem region starts at a fixed LBA, so the kernel can mount it without
+any extra boot protocol. `tools/mkfs.py` generates an empty filesystem and
+`tools/mkimage.py` appends it to the disk image.
 
 ---
 
@@ -129,7 +143,7 @@ make clean
 
 `make` compiles the kernel (`-m32 -ffreestanding`), compiles the whole userland, packs the root directory into a newc cpio initramfs with `tools/mkcpio.py`, and assembles stage 1 + stage 2 + kernel + initramfs into `build/bufali.img`.
 
-Typical output sizes: `build/kernel.bin` ~300 KB, `build/bufali.img` ~304 KB.
+Typical output sizes: `build/kernel.bin` ~305 KB, `build/fs.img` 4 MiB, `build/bufali.img` ~4.5 MiB.
 
 ### Running
 
@@ -165,6 +179,10 @@ root@bufali:/$ ls /bin | grep sh
 root@bufali:/$ sleep 2 &
 root@bufali:/$ ps
 root@bufali:/$ kill <pid>
+root@bufali:/$ mount
+root@bufali:/$ mkdir /disk/docs
+root@bufali:/$ echo hello > /disk/docs/note.txt
+root@bufali:/$ cat /disk/docs/note.txt
 root@bufali:/$ selftest
 ```
 
@@ -185,20 +203,37 @@ root@bufali:/$ selftest
 
 ---
 
-## 5. Deliberate differences from Linux
+## 5. The on-disk filesystem (BufaliFS)
+
+`/disk` is a real filesystem stored on the ATA disk. Unlike the RAM-backed root,
+files created there survive a reboot. The filesystem is deliberately small:
+
+- 4 KiB blocks, 1024 blocks per image, 512 inodes of 128 bytes
+- inodes with 12 direct block pointers and one single-indirect block (files up to ~4 MiB)
+- fixed 64-byte directory entries, a block bitmap and an inode bitmap
+- every write is followed by an ATA cache flush, so no dirty data is left behind
+
+Because `make` regenerates `build/fs.img`, a fresh image starts empty; to keep
+data, boot the existing image without rebuilding (for example
+`make run` on a previously built `build/bufali.img`).
+
+---
+
+## 6. Deliberate differences from Linux
 
 - **No Linux source code.** The bootloader, paging code, scheduler, VFS, ATA/PS2/serial/PCI drivers and libc are all original work.
 - **Custom syscall numbers** - there is no binary compatibility with Linux.
 - **No demand paging and no swap.** `fork` copies pages and `execve` loads a static ELF; shared objects (`.so`) are not supported.
 - **Single CPU.** No SMP and no fine-grained locking; critical sections simply disable interrupts.
-- **Read-only media in practice.** The kernel unpacks the initramfs into `ramfs`, so all changes live in RAM and are lost on shutdown. ATA PIO can read and write sectors, but no on-disk file system exists yet.
+- **The root is RAM-backed.** The kernel unpacks the initramfs into `ramfs`, so changes outside `/disk` live in RAM and are lost on shutdown. Persistent storage is provided by BufaliFS on `/disk`.
 - **No networking, USB, APIC/ACPI, or FPU/SSE for userland.**
 
 ---
 
-## 6. Roadmap
+## 7. Roadmap
 
-- [ ] Writable on-disk file system (BufaliFS or a minimal ext2)
+- [x] Writable on-disk file system (BufaliFS)
+- [ ] Move the root filesystem onto BufaliFS and grow it beyond a fixed 4 MiB image
 - [ ] `mmap`, demand paging and copy-on-write `fork`
 - [ ] Dynamic ELF support and an `ld.so` loader
 - [ ] APIC/ACPI and SMP
@@ -208,8 +243,10 @@ root@bufali:/$ selftest
 
 ---
 
-## 7. License
+## 8. License
 
 MIT - see [`LICENSE`](LICENSE).
+
+Release history is in [`CHANGELOG.md`](CHANGELOG.md).
 
 Bufali is an educational and hobby project whose goal is to show that a complete, readable and extensible Unix-like system can be written from scratch. Contributions of any kind - drivers, syscalls, userland programs, documentation - are welcome.
