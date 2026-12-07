@@ -524,6 +524,8 @@ struct regs *syscall_dispatch(struct regs *r)
 			ft = &devfs_type;
 		else if (!strcmp(type, "procfs"))
 			ft = &procfs_type;
+		else if (!strcmp(type, "bufs"))
+			ft = &bufs_type;
 		if (!ft)
 			return (r->eax = -ENODEV), r;
 		ret = vfs_mount(target, ft, src);
