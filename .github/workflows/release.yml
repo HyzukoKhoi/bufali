@@ -1,0 +1,42 @@
+name: release assets
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-multilib zip
+
+      - name: Build
+        run: make
+
+      - name: Package
+        run: |
+          VERSION=$(sed -n 's/^#define BUFALI_VERSION "\(.*\)"/\1/p' include/abi.h)
+          TAG="v${VERSION}"
+          echo "TAG=${TAG}" >> "$GITHUB_ENV"
+          mkdir -p dist
+          cp build/bufali.img "dist/bufali-${VERSION}-i386.img"
+          cp build/kernel.bin "dist/kernel-${VERSION}.bin"
+          cp build/kernel.elf "dist/kernel-${VERSION}.elf"
+          ( cd dist && zip -9 "bufali-${VERSION}-release.zip" \
+              "bufali-${VERSION}-i386.img" "kernel-${VERSION}.bin" "kernel-${VERSION}.elf" )
+          ( cd dist && sha256sum *.zip *.img *.bin *.elf > "SHA256SUMS-${VERSION}.txt" )
+          ls -l dist
+
+      - name: Attach assets to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/* --clobber
